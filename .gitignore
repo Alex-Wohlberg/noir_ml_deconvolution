@@ -1,0 +1,154 @@
+# Run outputs and generated artifacts.
+#
+# DISCIPLINE: every directory pattern here ends in "/" so it can only match a
+# directory, never a file. That matters because the solver scripts share
+# prefixes with their output directories -- `admm_*/` must not swallow
+# `admm_diffusion_deconvolve.py`, `cmd_*/` must not swallow `cmd_forced.py`.
+# Source is never ignored: .py, .sh, .slurm, .md, .yaml, .par, .tex all pass.
+#
+# NOTE: this does not untrack anything already committed. ~1044 output files
+# are already tracked (993 under ef_out/, 39 under admm_fft_best/, plus
+# diffusion_pnp_out/, hybrid_deconv_out/, photom_bench2/, photometry_compare/).
+# Those need `git rm --cached -r <dir>` if they should come out of history
+# going forward.
+
+# NOTE: git does NOT support trailing comments on a pattern line -- the comment
+# becomes part of the pattern and the rule silently matches nothing. Every
+# comment here is therefore on its own line. (This bit me while writing it.)
+
+# ---- bulk data and environments -------------------------------------------
+# data/ is 2.6G of patch datasets; regenerate with gen_data.py
+data/
+data_ceiling/
+# example_npys/ is 125M
+example_npys/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# SGPnP/ is a nested git repo (the reference implementation). Git cannot track
+# it as plain files anyway; make it a submodule if it should be versioned.
+SGPnP/
+
+# ---- solver / evaluation run directories ----------------------------------
+# One directory per configuration, written by the solvers and scoring scripts.
+# Large, churn constantly, and fully regenerable from the committed scripts.
+*_out/
+*_out~/
+ab_*/
+ef_W_*/
+inject/
+patches/
+simctl_*/
+ablate*/
+admm_*/
+benchmark_out/
+checkpoints*/
+ckpt_*/
+clamp_*/
+cmd_*/
+combined_demo/
+compare_*/
+completeness_out/
+compl_*/
+cond_*/
+convcheck*/
+convdiag/
+crash_course_out/
+denoise_*/
+diagnostics/
+dpnp_*/
+dps_*/
+final_*/
+fits_all/
+flux_check/
+flux_cloud_diag/
+full_bench/
+graikos_*/
+heldout_k50/
+hybrid_*/
+inject_*/
+known_psf_out/
+l1_*/
+lumfunc_*/
+magerr_out/
+manuallyconv/
+mentor*/
+method_*/
+midbright/
+mnist*/
+mp_*/
+m31*/
+m32*/
+m3*/
+msim*/
+multipatch*/
+p4ip_out*/
+patch_*/
+photom*/
+pip_*/
+plot_and_old/
+pnp*/
+prev_trained/
+recon_*/
+red_*/
+repro*/
+runs/
+rw_*/
+sampler_demo/
+samples*/
+sanity_*/
+score_*/
+sgpnp_*/
+sim_*/
+sim[0-9]*/
+sparse_deconv_out/
+sweep*/
+test_*/
+train_*/
+tune_*/
+update_*/
+v[0-9]*/
+wide_*/
+zoom_*/
+
+# ---- generated artifacts, at any depth ------------------------------------
+# checkpoints -- these live on Vista and in ml-decon, not here
+*.pt
+*.npy
+*.npz
+*.png
+*.pdf
+*.jpg
+*.log
+*.err
+*.pyc
+*.out
+*.csv
+
+# FITS: outputs are regenerable, but the PSF stamps are small pipeline INPUTS
+# referenced by each dataset's meta.json -- keep them.
+*.fits
+!psf_*.fits
+!gauss_s1.fits
+
+# ---- keep: small inputs and documents that look like artifacts ------------
+!docs/
+# simulator parameter files
+!*.par
+# m31b.out is a source CATALOGUE rather than a job log -- it feeds
+# crowding_pred's LF tools -- but it is 742M, so it stays ignored on purpose:
+# .git is already 1.7G and one stray `git add .` would double it. It belongs in
+# the data repo (ml-decon), not here. Add it with `git add -f` if you really
+# mean to, and expect a long push.
+#
+# Same reasoning for photometry_table.csv and the *.csv rule: small, but they
+# are scorer output, regenerable from the committed scripts.
+
+# ---- secrets ---------------------------------------------------------------
+noir
+noir.pub
+*.pem
+id_rsa*
