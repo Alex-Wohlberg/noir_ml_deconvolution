@@ -164,6 +164,14 @@ solve () {
     for (( s=0; s<N; s+=CHUNK )); do
       e=$(( s+CHUNK > N ? N : s+CHUNK ))
       CD=$OUT/$band/chunk_$(printf '%04d' "$s")
+      # FIXED 2026-12-16. The solver creates --out-dir itself, but the shell
+      # sets up the "> $CD.log" redirection below BEFORE running it, so the
+      # parent must already exist. That was invisible for as long as every run
+      # reused an $OUT tree some earlier run had created; submitting from a
+      # fresh directory (a new $WORK/mycode, or any new OUT= name) failed on
+      # chunk 0 in under a minute with
+      #     line 193: <OUT>/<band>/chunk_0000.log: No such file or directory
+      mkdir -p "$OUT/$band"
       [ -f "$CD/val_recon.npy" ] && { echo "  [$s:$e] done, skipping"; continue; }
       # this strip's own sky, first-order from its background level
       SKY=$($PY - "$D" "$s" "$e" "$sky0" "$med0" <<'EOF'
