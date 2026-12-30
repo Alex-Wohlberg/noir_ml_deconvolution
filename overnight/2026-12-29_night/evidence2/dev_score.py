@@ -1,0 +1,3 @@
+"""dev_score.py: the settings listed in tuning.txt, on frames 1-4, all with the same fits. Report only; the choice was written down before."""
+import method as M; d = M.Data("dev"); FR = (0, *d.FR); print("planted 22.5-24", d.P.sum(), "with a neighbour", d.close.sum())
+for i, (q, p, keep, t) in enumerate(((.7, 1, None, ""), (.7, 0, None, " (round 1 ranking: effect of the PSF alone)"), (.7, .5, None, ""), (1, 1, None, ""), (.7, 1, M.ridge, " + colour within 1 mag of the ridge (report only)")), 1): d.report(f"SETTING {i}: q {q} p {p}{t}", {s: M.merge(d.base[s], s, q, p, keep) for s in FR}, lambda x: print(x, flush=True))

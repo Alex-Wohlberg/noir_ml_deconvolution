@@ -1,0 +1,11 @@
+"""why.py: how are the recoverable stars (evidence >= 8 sigma, F555W 22.5-24) lost by the small networks on the 5 sigma list?"""
+exec(open("compare.py").read().split('for nm, full in')[0].replace('sys.argv = ["x"]', 'sys.argv = ["x"]'))
+N = int(48585*area); c = C["small x2"]; hit, th = score(c, "v", N); q = ins(c["p"]); sn = c["fv"]/SD[1]; br = (v > 20) & (v < 22); tr = cKDTree(c["p"]); d, k = tr.query(T[br]); mv = ZPv-2.5*np.log10(np.maximum(c["fv"], 1e-3)); zp = np.median((mv[k]-v[br])[d < 1]); mv = mv-zp
+lim = cKDTree(T[v < 24.6]); vv = v[v < 24.6]; m = np.flatnonzero(U & (eff >= 8) & ~hit[j]); why = {}; seps, dmag = [], []
+for a in m:
+    s = j[a]; L = tr.query_ball_point(T[s], 1.5); inl = [l for l in L if sn[l] >= th]; ok = [l for l in L if abs(mv[l]-v[s]) < 1]; w = "no peak within 1.5 px" if not L else "peak there, within 1 mag, ranked below the cut" if [l for l in ok if sn[l] < th] and not [l for l in ok if sn[l] >= th] else "listed, but light wrong by over 1 mag" if inl and not [l for l in inl if l in ok] else "listed entry already used by another star" if inl else "peak too faint by over 1 mag, not listed"
+    why.setdefault(w, []).append(s); dd, kk = lim.query(T[s], k=2); seps.append(dd[1]); dmag.append(vv[kk[1]]-v[s])
+print(f"\n{len(m)} recoverable misses:"); seps, dmag = np.array(seps), np.array(dmag); lookup = {s: i for i, s in enumerate(j[m])}
+for w, S_ in sorted(why.items(), key=lambda t: -len(t[1])): i = [lookup[s] for s in S_]; print(f"  {len(S_):4d}  {w:50s} nearest star brighter than 24.6: median {np.median(seps[i]):.2f} px, under 2 px {100*(seps[i] < 2).mean():.0f}%, it is brighter in {100*(dmag[i] < 0).mean():.0f}%")
+g = U & (eff >= 8); s0 = lim.query(T[j[g]], k=2)[0][:, 1]; print("completeness of evidence >= 8 stars by separation of the nearest star < 24.6: "+"  ".join(f"{a}-{b} px {100*hit[j[g]][(s0 >= a) & (s0 < b)].mean():.0f}% (n {((s0 >= a) & (s0 < b)).sum()})" for a, b in ((0, 1), (1, 1.5), (1.5, 2), (2, 2.5), (2.5, 3), (3, 4), (4, 99))))
+fk = q & (sn >= th); dn, _ = cKDTree(T[v < 25.5]).query(c["p"][fk]); print(f"entries listed {fk.sum()}, with no star brighter than 25.5 within 1.5 px: {(dn > 1.5).sum()}"); al, _ = cKDTree(T[v < 24.3]).query(c["p"][fk]); print("entries with no star brighter than 24.3 within 1.5 px:", (al > 1.5).sum())

@@ -1,0 +1,2 @@
+"""regmap.py: registration.npz, the smoothed F435W-F555W offset (offsets.py; Gaussian 90 px) every 16 px."""
+import numpy as np, realscore as R, offsets as O; z = np.load(R.W/"offsets.npz"); g = np.arange(128)*16+7.5; q = np.stack(np.meshgrid(g, g), -1).reshape(-1, 2); m = O.smooth(z["p"], z["d"], z["s"], q, 90).T.reshape(2, 128, 128); np.savez(R.Path(O.__file__).resolve().parent/"registration.npz", map=m); print("offset x, y: median", np.median(m, (1, 2)).round(3), "rms", m.std((1, 2)).round(3), "extremes", m.min((1, 2)).round(3), m.max((1, 2)).round(3))

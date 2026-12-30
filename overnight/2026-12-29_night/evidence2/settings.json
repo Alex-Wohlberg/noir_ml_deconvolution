@@ -1,0 +1,14 @@
+{
+ "fit": {"T_add": 3.0, "T_keep": 3.0, "eps": 0.03, "start": 1.0, "conf": 1.0, "psf": "psf2d_trail.npz", "reg": "registration.npz", "core": 24, "margin": 8, "rounds": 6, "apart": 6.0, "spring": 0.7, "dmin": 1.0, "fmin": 0.02, "T_dead": 2.0},
+ "rank": {"q": 0.7, "p": 1.0},
+ "lists": {"F555W 7 sigma": ["v", 30471], "F555W 5 sigma": ["v", 48585], "both 7 sigma": ["vb", 17527], "both 5 sigma": ["vb", 26542]},
+ "neighbour": {"within_px": 3.0, "least_sn": 5.0, "at_most_mag_fainter": 0.75},
+ "processes": 2,
+ "folders": {"night": "overnight/2026-12-28_night", "hybrid": "overnight/hybrid/small", "ast": "/home/alex/noir_ml/global/ml-decon/data/m32_ast", "evidence": "overnight/2026-12-29_night/evidence/work", "rehearse": "overnight/2026-12-29_night/evidence2/work/rehearse"},
+ "clean": {"nets": ["{hybrid}/sm_new_1_0.npy", "{night}/small/sm_base_2_0.npy"]},
+ "sets": {
+  "dev": {"frames": [1, 2, 3, 4], "observed": "{ast}/ast{s}_{b}.fits", "stars": "{ast}/ast{s}_stars.npz", "nets": ["{hybrid}/sm_new_1_{s}.npy", "{evidence}/sm_base_2_{s}.npy"]},
+  "final": {"frames": [111, 112, 113, 114, 115, 116, 117, 118], "observed": "{night}/frames/ast{s}_{b}.fits", "stars": "{night}/frames/ast{s}_stars.npz", "nets": ["{night}/small/sm_new_1_{s}.npy", "{night}/small/sm_base_2_{s}.npy"]},
+  "rehearse": {"frames": [901], "observed": "{rehearse}/frames/ast{s}_{b}.fits", "stars": "{rehearse}/frames/ast{s}_stars.npz", "nets": ["{rehearse}/small/sm_new_1_{s}.npy", "{rehearse}/small/sm_base_2_{s}.npy"]}
+ }
+}

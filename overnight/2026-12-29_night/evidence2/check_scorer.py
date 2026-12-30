@@ -1,0 +1,2 @@
+"""check_scorer.py: method.py must reproduce round 1's published gains from round 1's own fits (q .7, p 0): 7 s -0.1, 5 s +3.4, both -1.8 / -1.0; critic: close +8.9 / +15.9; additions 2285 / 6122 / 863 / 1773."""
+import method as M; d = M.Data("dev"); C = {s: M.merge(d.base[s], s, .7, 0, src=M.path("{evidence}/real_c3_{s}.npz", s)) for s in (0, *d.FR)}; o = d.report("round 1 fits, q .7 p 0", C); M.verdict(d, o, print)

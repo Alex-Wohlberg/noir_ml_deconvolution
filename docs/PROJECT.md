@@ -662,6 +662,8 @@ the source paper's prescription for its own (MRI) setting.
 
 ## 8. Where it stands
 
+*Written before the two-filter network (`cross`) and the planted-star tests of late December. The present state is in `docs/FINDINGS_2026-12-27.md`.*
+
 **What is established.**
 - Conditioning is what makes a learned prior work here; unconditional priors are worse
   than none. (Three independent confirmations: ADMM arms, the null-token control, DPS
