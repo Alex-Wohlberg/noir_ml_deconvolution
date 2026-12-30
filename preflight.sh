@@ -27,6 +27,7 @@ hdr "1. python syntax"
 for f in "$MY"/train_conditional_diffusion.py "$MY"/admm_diffusion_deconvolve.py \
          "$MY"/cmp_prior_patches.py "$MY"/cmd_full_depth.py "$MY"/common_norm_fit.py \
          "$MY"/band_traindata_probe.py "$MY"/band_norm_landing.py "$MY"/guidance_probe.py \
+         "$MY"/train_crossband.py "$MY"/starfield.py "$MY"/solve_frame.py "$MY"/cond_sample_npy.py \
          "$ML"/core/train_conditional_diffusion.py "$ML"/core/admm_diffusion_deconvolve.py \
          "$ML"/core/normalize.py "$ML"/core/config.py "$ML"/dataset/gen_data.py; do
   [ -f "$f" ] || { fail "missing: $f"; continue; }
@@ -35,7 +36,8 @@ done
 
 hdr "2. shell syntax"
 for f in "$ML"/core/train_twoband_common.sh "$MY"/push_to_vista.sh \
-         "$MY"/cmd_fullframe.slurm "$MY"/run_cmd_fullframe.sh; do
+         "$MY"/cmd_fullframe.slurm "$MY"/run_cmd_fullframe.sh "$MY"/push_crossband.sh \
+         "$MY"/crossband_eval.slurm "$MY"/fast/fast_eval.slurm "$MY"/fast/push_fast.sh; do
   [ -f "$f" ] || { fail "missing: $f"; continue; }
   bash -n "$f" 2>/dev/null && pass "$(basename "$f")" || fail "$f"
 done
@@ -70,6 +72,12 @@ sys.exit(1 if bad else 0)
 EOF
 
 [ "${1:-}" = fast ] && { echo; [ $FAIL -eq 0 ] && echo "ALL PASSED (fast)" || echo "FAILURES ABOVE"; exit $FAIL; }
+
+# the production path (two-filter network, one-process solve): independent of
+# steps 7-10, so it runs beside them and is reported at the end
+( "$PY" test_solve_frame.py >"$TMP"/sf.log 2>&1; echo $? >"$TMP"/sf.rc ) & SF=$!
+( c=("$PY" train_crossband.py --arm cross --out "$TMP"/xb --steps 4 --batch 2 --patch 64 --channels 16 --dilations 1 --val-scenes 2 --val-every 4 --save-every 2)
+  "${c[@]}" >"$TMP"/xb1.log 2>&1 && "${c[@]}" >"$TMP"/xb2.log 2>&1; echo $? >"$TMP"/xb.rc ) & XB=$!
 
 hdr "7. tiny datasets (8 patches/split, real norms)"
 PYTHONPATH="$ML" "$PY" - "$TMP" "$ML" <<'EOF' && pass "built" || fail "could not build"
@@ -118,6 +126,15 @@ for band in f435w f555w; do
         | grep -o "matched this data dir's [0-9.]*")
   [ -n "$got" ] && pass "$band -> $got" || fail "$band: no band match line"
 done
+
+hdr "11. two-filter trainer: train, write, resume (production network)"
+wait $XB
+if [ "$(cat "$TMP"/xb.rc)" = 0 ] && [ -f "$TMP"/xb/best.pt ] && grep -q "\[resume\] from step 4" "$TMP"/xb2.log; then pass "4 steps, best.pt/last.pt, resumed at step 4"
+else fail "train_crossband.py"; tail -5 "$TMP"/xb1.log "$TMP"/xb2.log; fi
+
+hdr "12. one-process solve equals the old loop; resume refuses other settings"
+wait $SF
+[ "$(cat "$TMP"/sf.rc)" = 0 ] && pass "test_solve_frame.py" || { fail "test_solve_frame.py"; tail -8 "$TMP"/sf.log; }
 
 echo
 [ $FAIL -eq 0 ] && echo "ALL PASSED" || echo "FAILURES ABOVE -- do not push"

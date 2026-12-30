@@ -200,7 +200,26 @@ solve () {
     [ -f "$D/val_observed.npy" ] || { echo "missing $D -- run 'data' first" >&2; exit 1; }
     N=$($PY -c "import numpy as np;print(len(np.load('$D/val_observed.npy',mmap_mode='r')))")
     if [ "$band" = f435w ]; then GAIN=$GAIN435 SKYADD=$SKYADD435; else GAIN=$GAIN555 SKYADD=$SKYADD555; fi
+    SOLVER_ARGS=(--prior cond --split val --split-norms --gain "$GAIN"
+          --sparse-tau "$SPARSE" --rho "$RHO" --rho-scale "$RHO_SCALE" --eta "$ETA"
+          --avg-last "$AVG_LAST" --seed "$SEED"
+          --denoise-steps "$STEPS" --t-max "$TMAX" --t-min "$TMIN"
+          --lam "$LAM" --renoise
+          --iters "$ITERS" --n-show 0 --no-fits --log-every 100
+          --ckpt "$ck" --psf-file "$psf"
+          ${CROSS:+--cross-data-dir "$XD" --cross-roll "${CROSS_ROLL:-0}"})
     echo "=== $band: $N patches, chunks of $CHUNK, $ITERS iters"
+    # ONEPROC=1 (2026-12-29): the same chunks in one process, without reloading
+    # Python and the network for each and without figures. Same reconstruction,
+    # bit for bit (test_solve_frame.py). FAST="--amp fp16 ..." adds the options
+    # of solve_frame.py that do change the last digits.
+    if [ -n "${ONEPROC:-}" ]; then
+      $PY -u solve_frame.py --data-dir "$D" --out "$OUT/$band" --chunk "$CHUNK" \
+          --sky0 "$sky0" --med0 "$med0" --sky-add "$SKYADD" ${FAST:-} -- \
+          "${SOLVER_ARGS[@]}"
+    else
+    # finished chunks are skipped below, so they must belong to THIS run
+    $PY solve_frame.py --check-only --data-dir "$D" --out "$OUT/$band" --chunk "$CHUNK" -- "${SOLVER_ARGS[@]}"
     for (( s=0; s<N; s+=CHUNK )); do
       e=$(( s+CHUNK > N ? N : s+CHUNK ))
       CD=$OUT/$band/chunk_$(printf '%04d' "$s")
@@ -238,25 +257,20 @@ print(f"{sky0 + (med_flux - med0_flux) + float(sys.argv[6]):.3f}")
 EOF
 )
       echo "  [$s:$e] sky=$SKY -> $CD"
-      $PY -u admm_diffusion_deconvolve.py --prior cond --split val \
-          --indices "$s:$e" --split-norms --gain "$GAIN" --sparse-tau "$SPARSE" \
-          --rho "$RHO" --rho-scale "$RHO_SCALE" --eta "$ETA" \
-          --avg-last "$AVG_LAST" --seed "$SEED" \
-          --denoise-steps "$STEPS" --t-max "$TMAX" --t-min "$TMIN" \
-          --lam "$LAM" --renoise \
-          --iters "$ITERS" --n-show 0 --no-fits --log-every 100 \
-          --ckpt "$ck" --data-dir "$D" --psf-file "$psf" --sky "$SKY" \
-          ${CROSS:+--cross-data-dir "$XD" --cross-roll "${CROSS_ROLL:-0}"} \
+      $PY -u admm_diffusion_deconvolve.py "${SOLVER_ARGS[@]}" \
+          --indices "$s:$e" --data-dir "$D" --sky "$SKY" \
           --out-dir "$CD" > "$CD.log" 2>&1 || {
             echo "  CHUNK $s FAILED -- see $CD.log" >&2; exit 1; }
     done
-    $PY - "$OUT/$band" <<'EOF'
+    fi
+    $PY - "$OUT/$band" "$N" <<'EOF'
 import sys, numpy as np
 from pathlib import Path
 d = Path(sys.argv[1])
 parts = sorted(d.glob("chunk_*/val_recon.npy"),
                key=lambda p: int(p.parent.name.split("_")[1]))
 rec = np.concatenate([np.load(p) for p in parts], 0)
+if len(rec) != int(sys.argv[2]): sys.exit(f"REFUSING to merge: {len(rec)} tiles in the chunks of {d}, {sys.argv[2]} in the dataset")
 np.save(d/"val_recon.npy", rec)
 print(f"  merged {len(parts)} chunks -> {d}/val_recon.npy  {rec.shape}")
 EOF

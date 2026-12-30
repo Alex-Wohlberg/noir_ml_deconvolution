@@ -526,7 +526,7 @@ def main():
                     "holdout": int(is_hold),
                     "psf_peak": float(entry["psf"].max()),
                     "sm_fwhm": second_moment_fwhm(entry["psf"]),
-                    "sky": float(v_sky), "noise_sigma": float(v_sig),
+                    "gain": float(gain), "sky": float(v_sky), "noise_sigma": float(v_sig),
                     "obs_z_max": float(observed.max())})
         rows.append(row)
         print(f"  [{i+1:3d}/{len(bank)}] {name:22s} peak {entry['psf'].max():.5f} "

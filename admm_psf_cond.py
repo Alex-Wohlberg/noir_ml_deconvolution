@@ -254,7 +254,12 @@ def main():
             if man.exists():
                 for r in csv.DictReader(man.open()):
                     if r["name"] == data_dir.name:
-                        gain = float(r["scale"]) if gain is None else gain
+                        # "scale" is the PSF's SIZE factor; it was read as the
+                        # gain until 2026-12-29. Old manifests have no gain.
+                        if gain is None and not r.get("gain"):
+                            raise SystemExit(f"{man} has no gain column "
+                                "(made before 2026-12-29): pass --gain")
+                        gain = float(r["gain"]) if gain is None else gain
                         sky = float(r["sky"]) if sky is None else sky
                         src = "bank_manifest.csv"
                         break

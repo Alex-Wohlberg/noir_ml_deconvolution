@@ -11,7 +11,7 @@ REMOTE=${REMOTE:-alexwohlberg@vista.tacc.utexas.edu}; RWORK=${RWORK:-/work/11702
 ML=${ML_DECON:-/home/alex/noir_ml/global/ml-decon}; NEW=overnight/sim/new
 SKY=overnight/retrain/starfield.py; [ -z "${KEEP_SHIFT:-}" ] || SKY=$NEW/starfield.py
 CODE=($SKY overnight/retrain/run_sky2.sh $NEW/m32_starlist_v2.npy train_crossband.py train_crossband.slurm crossband_eval.slurm train_conditional_diffusion.py
-      admm_diffusion_deconvolve.py model_denoise.py red_pnp_deconvolve.py cond_sample_npy.py solver_metrics.py make_band_patches.py run_cmd_fullframe.sh
+      admm_diffusion_deconvolve.py model_denoise.py red_pnp_deconvolve.py cond_sample_npy.py solver_metrics.py make_band_patches.py solve_frame.py run_cmd_fullframe.sh
       psf_m32_v2_centred.fits psf_m32v_v2_centred.fits)
 cmp -s psf_m32_v2_centred.fits $NEW/psf_m32_v2_centred.fits && cmp -s psf_m32v_v2_centred.fits $NEW/psf_m32v_v2_centred.fits && cmp -s train_crossband.py $NEW/train_crossband.py || { echo "PSFs or training script differ from the ones the new sky was checked with" >&2; exit 1; }
 DATA=(); [ "${1:-}" = stage ] || [ "${1:-}" = code ] || for s in 101 102 103 104 105 106 107 108; do for b in f435w f555w; do d=data/m32_fullj_sc_ast${s}_$b; [ -f "$ML/$d/val_observed.npy" ] || { echo "MISSING $ML/$d" >&2; exit 1; }; DATA+=("$ML/./$d"); done; done

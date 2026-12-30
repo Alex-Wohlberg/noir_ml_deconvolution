@@ -320,6 +320,15 @@ def parse_data_spec(spec: str):
     return Path(spec), None
 
 
+def add_norm(norms: dict, data_dir, norm):
+    """Key by folder name, or by full path if another folder of that name has
+    a different norm: two banks both have a var_000."""
+    tag = data_dir.name
+    if tag in norms and norms[tag] != norm:
+        tag = str(data_dir)
+    norms[tag] = norm
+
+
 def load_sources(specs, split: str, psf_size: int, psf_repr: str):
     """Load every dataset dir for one split. Returns (sources, norms)."""
     sources, norms = [], {}
@@ -351,9 +360,10 @@ def load_sources(specs, split: str, psf_size: int, psf_repr: str):
         sources.append((observed, ideal, psf_ch, tag))
 
         norm_path = data_dir / "norm.json"
-        norms[tag] = (json.loads(norm_path.read_text())
-                      if norm_path.exists() else None)
-        if norms[tag] is None:
+        norm = (json.loads(norm_path.read_text())
+                if norm_path.exists() else None)
+        add_norm(norms, data_dir, norm)
+        if norm is None:
             print(f"[data] WARNING: no norm.json in {data_dir}; checkpoints "
                   f"will not carry the normalized->physical map for {tag} and "
                   f"downstream photometry cannot be inverted to flux.")
@@ -901,12 +911,15 @@ def diffusion_loss(model, sharp, blurry, psf, alpha_bar, device,
 def validate(model, loader, alpha_bar, device):
     model.eval()
     total, n = 0.0, 0
-    for sharp, blurry, psf in loader:
-        sharp, blurry, psf = (sharp.to(device), blurry.to(device),
-                              psf.to(device))
-        loss = diffusion_loss(model, sharp, blurry, psf, alpha_bar, device)
-        total += loss.item() * sharp.shape[0]
-        n += sharp.shape[0]
+    # the same noise and noise levels at every epoch, so that "best" is not luck
+    with torch.random.fork_rng():
+        torch.manual_seed(0)
+        for sharp, blurry, psf in loader:
+            sharp, blurry, psf = (sharp.to(device), blurry.to(device),
+                                  psf.to(device))
+            loss = diffusion_loss(model, sharp, blurry, psf, alpha_bar, device)
+            total += loss.item() * sharp.shape[0]
+            n += sharp.shape[0]
     model.train()
     return total / max(n, 1)
 
@@ -1123,7 +1136,9 @@ def main():
     if args.val_data_dir:
         val_sources, val_norms = load_sources(args.val_data_dir, "val",
                                               args.psf_size, args.psf_repr)
-        norms = {**norms, **val_norms}
+        for name, norm in val_norms.items():
+            add_norm(norms, Path(name) if "/" in name else
+                     Path("validation") / name, norm)
         print(f"[data] HELD-OUT PSF validation: val PSFs come from "
               f"{len(val_sources)} dir(s) disjoint from training. This val "
               f"loss measures generalization to an UNSEEN beam.")
@@ -1269,6 +1284,9 @@ def main():
           f"identity_frac={args.identity_frac}); 'val' is uniform-t. They are "
           f"different quantities -- compare val across runs, never val "
           f"against train.")
+    if (args.checkpoint_dir / "last.pt").exists():
+        sys.exit(f"[train] {args.checkpoint_dir} already holds a training and "
+                 "this script cannot resume; use another --checkpoint-dir")
     best_val = float("inf")
     model.train()
     for epoch in range(1, args.epochs + 1):

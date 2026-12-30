@@ -50,7 +50,7 @@ ML=${ML_DECON:-/home/alex/noir_ml/global/ml-decon}
 CODE=(admm_diffusion_deconvolve.py red_pnp_deconvolve.py model_denoise.py
       cond_sample_npy.py solver_metrics.py train_conditional_diffusion.py
       make_band_patches.py
-      run_cmd_confirmed.sh run_cmd_fullframe.sh cmd_fullframe.slurm
+      run_cmd_confirmed.sh solve_frame.py run_cmd_fullframe.sh cmd_fullframe.slurm
       psf_m32_v2_centred.fits psf_m32v_v2_centred.fits)
 
 # Resolved at run time: this repo has reorganised the m32 frames more than

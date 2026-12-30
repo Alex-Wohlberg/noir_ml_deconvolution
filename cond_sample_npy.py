@@ -94,12 +94,20 @@ def sample(model, y_z, alpha_bar, steps, eta, guidance, has_null,
 
 def concentration(img, peaks):
     """mean fraction of a 5x5 box's flux held by the central pixel."""
-    vals = []
-    for b, i, j in peaks:
-        box = img[b, i - 2:i + 3, j - 2:j + 3]
-        if box.size == 25 and box.sum() > 0:
-            vals.append(box[2, 2] / box.sum())
-    return float(np.mean(vals)) if vals else float("nan")
+    # Vectorised 2026-12-29: the solver calls this every iteration, and the loop
+    # over ~2000 peaks was slower than the solver's own FFTs. Same peaks, same
+    # boxes (those cut by the image edge are skipped); equal to ~1e-15.
+    H, W = img.shape[-2:]
+    p = np.asarray(peaks, dtype=int).reshape(-1, 3)
+    p = p[(p[:, 1] >= 2) & (p[:, 1] < H - 2) & (p[:, 2] >= 2) & (p[:, 2] < W - 2)]
+    if not len(p):
+        return float("nan")
+    o = np.arange(-2, 3)
+    box = img[p[:, 0, None, None], p[:, 1, None, None] + o[:, None],
+              p[:, 2, None, None] + o[None, :]]
+    total = box.sum((1, 2))
+    keep = total > 0
+    return float(np.mean(box[keep, 2, 2] / total[keep])) if keep.any() else float("nan")
 
 
 def find_peaks(truth, thresh_pct=99.5):
