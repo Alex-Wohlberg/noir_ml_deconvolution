@@ -15,9 +15,10 @@ Next direction: one method for any PSF and data set, told what characterises eac
 ## Where it stands (30 December 2026; update when it changes)
 - Solver alone (mean of 4 runs) leads the rival by 3-4 points of completeness on 5 sigma
   lists and is about level on the strict 7 sigma F555W list.
-- Small network finds, solver measures: +3.4 +- 0.5 on the strict list. Adopting it is my decision.
-- Evidence fit after the small network (adds blended stars): +3.5 +- 0.3 on the 5 sigma F555W
-  list, +17 for close neighbours, not deeper. Confirmed; adopting it is my decision.
+- Small network finds, solver measures: +3.4 +- 0.5 on the strict list. Not adopted yet: my decision.
+- STANDARD CATALOGUE since 30 December: small networks find, evidence fit adds blended stars
+  (`make_catalogue.py`). +3.5 +- 0.3 on the 5 sigma F555W list, +17 for close neighbours, not
+  deeper. Added stars stay marked and out of the CMD: about 4 in 10 are not real.
 - One network for many PSFs: not passed yet (`variable/`, FINDINGS section 6).
 - Open: faint F435W light partly guessed from F555W; bright stars losing F555W light in `cross`.
 

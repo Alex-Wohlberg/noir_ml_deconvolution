@@ -12,6 +12,7 @@ Made 29 December 2026 from the scripts' own first lines and their file dates; no
 | Solve a frame faster (one process, optional half precision) | `ONEPROC=1` in `run_cmd_fullframe.sh`, which calls `solve_frame.py`; `test_solve_frame.py` proves it equal |
 | Test 145 iterations and half precision on the GPU | `fast/` (`RULES.md`, `push_fast.sh`, `fast_eval.slurm`, `bench_gpu.py`, `score_fast.py`) |
 | One network for many PSFs and data sets (test) | `variable/` (`RULES.md`, `varfield.py`, `net.py`, `score.py`); second design `variable/g2/` (rejected); with the evidence fit `variable/ge/` (`final.py score` is the unspent look); real frames with a wider PSF `overnight/2026-12-29_night/realpsf/` |
+| **Make the standard M32 star catalogue and CMD** (adopted 30 December 2026) | `make_catalogue.py`, writes `overnight/product/evidence/` |
 | Find blended stars: network list plus evidence fit | `overnight/2026-12-29_night/evidence2/method.py` (`settings.json` holds every setting); its independent test `confirm/`, its critic `critic/`; `evidence/` is the first version |
 | Train the two-filter network (Vista) | `train_crossband.slurm`, `train_crossband.py`, simulated sky in `starfield.py` (corrected sky: `overnight/retrain/starfield.py`) |
 | Reproduce the rival | `rl_rival.py` |
