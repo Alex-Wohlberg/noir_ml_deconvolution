@@ -1,0 +1,26 @@
+"""cmd_paper.py   paper figure: CMD of the real m32 frame, this work | Lucy-Richardson | planted stars found with a good colour, all on one F555W axis.
+Both methods: the 30,471 most significant F555W sources, colours from the same PSF fit to both observed frames (overnight/2026-12-28_night/tied.py). F555W is each method's own image. Both axes of each panel are calibrated with that method's own planted stars (F555W 20-22), so all three panels share one scale.
+Right panel and error crosses: stars planted in the real frame (test frames 101-104, ordinary colours). Chance matches removed with the clean frame."""
+import sys; from pathlib import Path; H = Path(__file__).resolve().parent; NIGHT = H.parent/"overnight/2026-12-28_night"; sys.path.insert(0, str(NIGHT)); sys.dont_write_bytecode = True; sys.argv = [sys.argv[0]]
+import tied as TI, numpy as np, tiedfit as TF; from scipy.spatial import cKDTree; import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+S, HY, F = TI.S, TI.HY, TI.F; N = S.LISTS["F555W, 7 sigma"][1]; mad = S.A.mad; cat = TI.cats(); T = HY.load(F); al = lambda k: np.concatenate([T[s][k] for s in F]); tv, tc = al("v"), al("b")-al("v"); cell = (al("y")//256).astype(int)*8+(al("x")//256).astype(int)
+NAME = {"hyb": "This work", "rival": "Lucy–Richardson"}; COL = {"hyb": "#0072B2", "rival": "#D55E00"}; r = cat["rival", 0]; D, M = {}, {}
+def colour(a, s): z = np.load(NIGHT/f"tied_cache/fit_{a}_{s}.npz"); g = (z[S.B] > 0) & (z[S.V] > 0); q = np.full(len(cat[a, s]["v"]), np.nan); q[z["k"][g]] = -2.5*np.log10(z[S.B][g]/z[S.V][g])+TF.ZP[S.B]-TF.ZP[S.V]; return q
+for a in NAME:
+    c = cat[a, 0]; q0 = colour(a, 0); th = np.sort(c["sv"])[-N]; k = c["sv"] >= th; 
+    zp = S.zeros(cat, a, F, T)["v"]; dc, dv, d0 = [], [], []
+    for s in F:
+        q, e = colour(a, s), cat[a, s]; J, J0 = S.find(e, e["sv"] >= th, T[s], zp), S.find(c, k, T[s], zp); dc.append(np.where(J >= 0, q[J], np.nan)); dv.append(np.where(J >= 0, e["v"][J], np.nan)); d0.append(np.where(J0 >= 0, q0[J0], np.nan))
+    dc, dv, d0 = np.concatenate(dc)-tc, np.concatenate(dv)-tv, np.concatenate(d0)-tc; br = (tv > 20) & (tv < 22); z = np.nanmedian(dc[br]); zv = np.nanmedian(dv[br]); dv -= zv; D[a] = (q0-z)[k], (c["v"]-zv)[k]; u = (D[a][1] > 20.9) & (D[a][1] < 21.7) & (D[a][0] > .4) & (D[a][0] < 1); print(a, "zero points: colour %+.3f F555W %+.3f; red clump at colour %.3f, F555W %.3f" % (z, zv, np.median(D[a][0][u]), np.median(D[a][1][u]))); M[a] = dict(dc=dc-z, dv=dv, o=[(abs(dc-z) < .3).astype(float), (abs(d0-z) < .3).astype(float)])
+P = (tv >= 22.5) & (tv < 24); print("22.5-24, found with colour within 0.3 mag:", {a: round(S.comp(M[a]["o"], P), 1) for a in M}, " (tied_score.txt: 65.2, 56.8)  difference %+.1f+-%.1f" % S.jack(lambda q: S.comp(M["hyb"]["o"], P & q)-S.comp(M["rival"]["o"], P & q), cell)); print("planted", len(tv), "range", tv.min().round(2), tv.max().round(2))
+E = np.arange(19, 24.51, .5); mid = (E[1:]+E[:-1])/2; half = {}
+plt.rcParams.update({"font.size": 8, "font.family": "DejaVu Sans", "axes.linewidth": .7, "xtick.direction": "in", "ytick.direction": "in", "xtick.top": True, "ytick.right": True, "pdf.fonttype": 42}); fig, ax = plt.subplots(1, 3, figsize=(7.1, 4.3), sharey=True, gridspec_kw=dict(width_ratios=(1, 1, .72), wspace=.06, left=.07, right=.985, bottom=.105, top=.935))
+for a, q in zip(NAME, ax):
+    x, y = D[a]; g = np.isfinite(x); q.scatter(x[g], y[g], s=1.1, c="k", alpha=.2, linewidths=0, rasterized=True); q.set_title(NAME[a], fontsize=9, loc="left", pad=5); q.set_xlabel("F435W $-$ F555W"); q.set_xlim(-1.05, 1.75); q.set_xticks((-.5, 0, .5, 1, 1.5))
+    out = int((g & ((x < -1.05) | (x > 1.75) | (y > 24.7) | (y < 18.3))).sum()); print(a, "listed", len(x), "no F435W light", int((~g).sum()), "outside the panel", out)
+    for m in (21.25, 22.25, 23, 23.75):
+        w = (tv >= m-.25) & (tv < m+.25) & np.isfinite(M[a]["dc"]); ex, ey = mad(M[a]["dc"][w]), mad(M[a]["dv"][w]); print(f"   error at {m}: colour {ex:.3f} F555W {ey:.3f} n {w.sum()}"); q.errorbar(-.72, m, xerr=ex, yerr=ey, color="#c00000", lw=.9, capsize=0, zorder=5)
+    w = [S.jack(lambda u: S.comp(M[a]["o"], (tv >= l) & (tv < l+.5) & u), cell) for l in E[:-1]]; f, e = np.array(w).T; i = np.flatnonzero((f[:-1] >= 50) & (f[1:] < 50))[0]; half[a] = mid[i]+(f[i]-50)/(f[i]-f[i+1])*.5; print("   found with a good colour:", " ".join(f"{l}:{p:.1f}+-{s_:.1f}" for l, p, s_ in zip(E, f, e)), " 50% at", round(half[a], 2))
+    q.axhline(half[a], color=COL[a], lw=.9, ls="--", zorder=4); ax[2].errorbar(f, mid, xerr=e, color=COL[a], marker="o" if a == "hyb" else "s", ms=4, lw=1.4, ls="-" if a == "hyb" else (0, (4, 1.5)), label=NAME[a]); ax[2].plot([50], [half[a]], marker="_", color=COL[a])
+ax[0].set_ylim(24.7, 18.3); ax[0].set_ylabel("F555W (instrumental mag)"); ax[2].set_xlim(0, 105); ax[2].set_xlabel("Planted stars recovered (%)"); ax[2].set_title("Recovery in the real frame", fontsize=9, loc="left", pad=5); ax[2].plot([50, 50], [22.6, 24.7], color=".7", lw=.7, zorder=0); ax[2].legend(loc="upper left", bbox_to_anchor=(0, .8), frameon=False, fontsize=7.5, handlelength=2.6)
+for e_ in ("png", "pdf"): fig.savefig(H/f"cmd_paper.{e_}", dpi=400 if e_ == "pdf" else 300)

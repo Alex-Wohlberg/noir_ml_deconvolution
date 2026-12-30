@@ -97,7 +97,19 @@ case "$PRIOR" in
            CK_F555=$CK_JOINT; DATA_F555=m32_fullj_f555w ;;
   *) echo "unknown PRIOR=$PRIOR (shared | matched | joint)" >&2; exit 1 ;;
 esac
-OUT=${OUT:-cmd_bands_full_$PRIOR}
+# EXPLICIT INPUT SCALES, added 2026-12-22. The joint prior's shared beta makes
+# make_band_patches' default scale wrong in both bands (F435W 1.47x too bright,
+# F555W 0.69x too dim against training; see scale_bug_arms.py). SCALE435 and
+# SCALE555 are passed through as --scale-a. TAG is appended to the dataset names
+# so a rescaled dataset can never be confused with, or overwrite, an old one.
+# All three unset = every earlier run, unchanged.
+SCALE435=${SCALE435:-}; SCALE555=${SCALE555:-}; TAG=${TAG:-}
+if [ -n "$SCALE435$SCALE555" ] && [ -z "$TAG" ]; then
+  echo "SCALE435/SCALE555 need a TAG (e.g. TAG=_sc), or they would collide with the old datasets" >&2; exit 1
+fi
+DATA_F435=${DATA_F435/%_f435w/${TAG}_f435w}
+DATA_F555=${DATA_F555/%_f555w/${TAG}_f555w}
+OUT=${OUT:-cmd_bands_full_$PRIOR$TAG}
 ITERS=${ITERS:-200}   # 200x4 = the confirmed ef200x4 schedule
 CHUNK=${CHUNK:-16}          # patches per chunk = one 128-px row strip
 REGION=${REGION:-0:2048,0:2048}
@@ -116,6 +128,21 @@ REGION=${REGION:-0:2048,0:2048}
 if [ "$PRIOR" = joint ]; then TMAX=${TMAX:-188}; else TMAX=${TMAX:-75}; fi
 SPARSE=${SPARSE:-0}
 SEED=${SEED:-0}
+
+# Solver knobs, added 2026-12-19 for run_admm_sweep.sh. Every default below is
+# the value that was HARDCODED in the solve() call before this change, so an
+# unset environment reproduces every earlier run bit-for-bit. Do not "tidy"
+# these to nicer round numbers.
+RHO=${RHO:-0.1}
+RHO_SCALE=${RHO_SCALE:-1.05}
+ETA=${ETA:-0.0}
+AVG_LAST=${AVG_LAST:-0}
+STEPS=${STEPS:-4}
+TMIN=${TMIN:-1}
+LAM=${LAM:-0.01}
+# Forward-model gain, and a sky offset (network flux units), per band. The
+# simulation the prior learned from has gain 0.87 / 0.83; see gain_conflict.py.
+GAIN435=${GAIN435:-1.0}; GAIN555=${GAIN555:-1.0}; SKYADD435=${SKYADD435:-0}; SKYADD555=${SKYADD555:-0}
 
 # band : psf : sky measured on the 512^2 cut : that cut's clipped block median
 # band : psf : sky at the reference strip : that strip's clipped median
@@ -147,9 +174,19 @@ build_data () {
     # the joint prior was trained on the *_common pair, and --train-ref is what
     # the in-distribution check compares against, so it has to name the right one
     [ "$PRIOR" = joint ] && tr=m32_sim_${band}_p128_common
-    [ -f "$ML/data/$data/val_observed.npy" ] && { echo "    exists, skipping"; continue; }
+    sc=$SCALE435; [ "$band" = f555w ] && sc=$SCALE555
+    if [ -f "$ML/data/$data/val_observed.npy" ]; then
+      # an existing dataset is reused only if it really has the requested scale
+      if [ -n "$sc" ]; then
+        $PY -c "import json,sys;a=json.load(open(sys.argv[1]))['normalization']['scale_a'];sys.exit(abs(a-float(sys.argv[2]))>1e-9)" \
+            "$ML/data/$data/meta.json" "$sc" || {
+          echo "REFUSING: $ML/data/$data exists with a different scale_a than $sc; use a new TAG" >&2; exit 1; }
+      fi
+      echo "    exists, skipping"; continue
+    fi
     ML_DECON="$ML" $PY make_band_patches.py --band "$band" --patch 128 --stride 128 \
         --region "$REGION" --ckpt "$ck" --train-ref "$tr" \
+        ${sc:+--scale-a "$sc"} \
         --out "$ML/data/$data"
   done
 }
@@ -158,8 +195,11 @@ solve () {
   for arm in "${ARMS[@]}"; do
     IFS=: read -r band psf sky0 med0 ck data <<<"$arm"
     D=$ML/data/$data
+    # CROSS=1: a train_crossband.py prior, which also sees the other band's tiles
+    if [ "$band" = f435w ]; then XD=$ML/data/$DATA_F555; else XD=$ML/data/$DATA_F435; fi
     [ -f "$D/val_observed.npy" ] || { echo "missing $D -- run 'data' first" >&2; exit 1; }
     N=$($PY -c "import numpy as np;print(len(np.load('$D/val_observed.npy',mmap_mode='r')))")
+    if [ "$band" = f435w ]; then GAIN=$GAIN435 SKYADD=$SKYADD435; else GAIN=$GAIN555 SKYADD=$SKYADD555; fi
     echo "=== $band: $N patches, chunks of $CHUNK, $ITERS iters"
     for (( s=0; s<N; s+=CHUNK )); do
       e=$(( s+CHUNK > N ? N : s+CHUNK ))
@@ -174,7 +214,7 @@ solve () {
       mkdir -p "$OUT/$band"
       [ -f "$CD/val_recon.npy" ] && { echo "  [$s:$e] done, skipping"; continue; }
       # this strip's own sky, first-order from its background level
-      SKY=$($PY - "$D" "$s" "$e" "$sky0" "$med0" <<'EOF'
+      SKY=$($PY - "$D" "$s" "$e" "$sky0" "$med0" "$SKYADD" <<'EOF'
 import sys, json, numpy as np, torch
 sys.path.insert(0, __import__("os").environ.get("MYCODE", "."))
 from red_pnp_deconvolve import TorchNorm
@@ -194,16 +234,19 @@ else:
     sky0 = float(sky0)
     # med0 is in raw counts; convert to this dataset's flux domain to compare
     med0_flux = a*(float(med0)-mo) + n["observed"]["median"]
-print(f"{sky0 + (med_flux - med0_flux):.3f}")
+print(f"{sky0 + (med_flux - med0_flux) + float(sys.argv[6]):.3f}")
 EOF
 )
       echo "  [$s:$e] sky=$SKY -> $CD"
       $PY -u admm_diffusion_deconvolve.py --prior cond --split val \
-          --indices "$s:$e" --split-norms --gain 1.0 --sparse-tau "$SPARSE" \
-          --rho 0.1 --rho-scale 1.05 --eta 0.0 --avg-last 0 --seed "$SEED" \
-          --denoise-steps 4 --t-max "$TMAX" --t-min 1 --lam 0.01 --renoise \
+          --indices "$s:$e" --split-norms --gain "$GAIN" --sparse-tau "$SPARSE" \
+          --rho "$RHO" --rho-scale "$RHO_SCALE" --eta "$ETA" \
+          --avg-last "$AVG_LAST" --seed "$SEED" \
+          --denoise-steps "$STEPS" --t-max "$TMAX" --t-min "$TMIN" \
+          --lam "$LAM" --renoise \
           --iters "$ITERS" --n-show 0 --no-fits --log-every 100 \
           --ckpt "$ck" --data-dir "$D" --psf-file "$psf" --sky "$SKY" \
+          ${CROSS:+--cross-data-dir "$XD" --cross-roll "${CROSS_ROLL:-0}"} \
           --out-dir "$CD" > "$CD.log" 2>&1 || {
             echo "  CHUNK $s FAILED -- see $CD.log" >&2; exit 1; }
     done
@@ -232,7 +275,11 @@ case "${1:-show}" in
     echo "  prior       PRIOR=$PRIOR"
     echo "     F435W    $(basename $(dirname $CK_F435))   data $DATA_F435"
     echo "     F555W    $(basename $(dirname $CK_F555))   data $DATA_F555"
+    echo "  input scale F435W ${SCALE435:-default (beta/std)}   F555W ${SCALE555:-default (beta/std)}   tag '${TAG}'"
     echo "  t-max       $TMAX   sparse-tau $SPARSE   seed $SEED"
+    echo "  solver      rho $RHO x$RHO_SCALE  eta $ETA  avg-last $AVG_LAST"
+    echo "  gain        F435W $GAIN435 (sky +$SKYADD435)   F555W $GAIN555 (sky +$SKYADD555)"
+    echo "              denoise-steps $STEPS  t-min $TMIN  lam $LAM"
     echo "  sky         self-consistent, rival-free (F435W $SKY435, F555W $SKY555"
     echo "              at the reference strip; offset per strip)"
     [ -f "$CK_F435" ] || echo "  !! CK_F435 not found: $CK_F435"

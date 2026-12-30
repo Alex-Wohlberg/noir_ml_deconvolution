@@ -62,14 +62,62 @@ class DiffusionDenoiser:
     This is AsinhProx unrolled, with each stage individually switchable.
     """
 
-    def __init__(self, ckpt="checkpoints/flat_cnn_stars_v2.pt",
-                 transform_json="checkpoints/flat_cnn_stars_v2_transform.json",
+    def __init__(self, ckpt="checkpoints/flat_cnn_stars_v3_best.pt",
+                 transform_json="checkpoints/flat_cnn_stars_v3_transform.json",
                  device=None):
         self.device = device or torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         (self.model, self.schedule, self.transform,
          self.cfg) = load_model(ckpt, transform_json, self.device)
         self.T = self.cfg["timesteps"]
+
+    def __call__(self, x_flux, t=None, sigma=None, steps=1, add_noise=True,
+                clamp=True, seed=None, return_stages=False):
+        """Denoise a 2-D flux image at strength t (or sigma).
+
+        add_noise=False denoises the input as-is (no forward diffusion),
+        which asks "what does this network do to a clean image?".
+        """
+        if (t is None) == (sigma is None):
+            raise ValueError("give exactly one of t / sigma")
+        if t is None:
+            t = self.t_from_sigma(sigma)
+        t = int(np.clip(t, 0, self.T - 1))
+        if seed is not None:
+            torch.manual_seed(seed)
+
+        xt_in = torch.from_numpy(np.asarray(x_flux, dtype=np.float32)
+                                 .copy())[None, None].to(self.device)
+        x_net = self.transform.to_net(xt_in)                    # flux -> net
+
+        if add_noise and t > 0:
+            abar = self.schedule.alpha_bars[t]
+            noise = torch.randn_like(x_net)
+            x_t = abar.sqrt() * x_net + (1 - abar).sqrt() * noise
+        else:
+            x_t = x_net
+
+        if t > 0:
+            if steps > 1:
+                out_net = self.schedule.denoise_multistep(
+                    self.model, x_t, t, n_steps=steps)
+            else:
+                out_net = self.schedule.denoise_x0(self.model, x_t, t)
+        else:
+            out_net = x_t
+
+        if clamp:
+            out_net = out_net.clamp(self.transform.net_floor,
+                                    self.transform.net_ceil)
+        out_flux = self.transform.net_to_flux(out_net)[0, 0].cpu().numpy()
+
+        if return_stages:
+            return out_flux, {
+                "t": t,
+                "noisy_net": x_t[0, 0].cpu().numpy(),
+                "noisy_flux": self.transform.net_to_flux(x_t)[0, 0].cpu().numpy(),
+            }
+        return out_flux
 
     # -- strength conversions -------------------------------------------------
     def t_from_sigma(self, sigma_flux):

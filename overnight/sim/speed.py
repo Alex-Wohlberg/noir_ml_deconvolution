@@ -1,0 +1,1 @@
+import sys,time,torch; torch.set_num_threads(1); sys.path.insert(0,sys.argv[1]); import starfield as S; t=time.time(); f=S.StarField(seed=1); a=time.time()-t; f.batch(32); t=time.time(); [f.batch(32) for _ in range(12)]; print(S.__file__, f"stars per 160 px scene {f.density*160**2:.0f}; start-up {a:.1f}s; {1000*(time.time()-t)/12:.0f} ms per batch of 32")

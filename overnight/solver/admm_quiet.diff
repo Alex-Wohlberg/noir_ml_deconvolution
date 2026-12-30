@@ -1,0 +1,188 @@
+--- ../../admm_diffusion_deconvolve.py	2026-12-25 07:53:33.004792941 -0800
++++ admm_quiet.py	2026-12-27 01:29:33.055422913 -0800
+@@ -278,6 +278,30 @@
+     return torch.cat([y_z, other, torch.full_like(y_z, float(own))], 1)
+ 
+ 
++def quiet_denoise(model, v_flux, y_z, sigma_z, n_steps, alpha_bar, sigmas,
++                  ideal_norm, t_max, t_min, clamp, noises):
++    """diffusion_denoise with renoise=True, eta=0, guidance=1, but with the noise
++    maps handed in; returns the FLUX average over them (what averaging whole runs
++    does, inside one step). A None entry means no added noise."""
++    z = ideal_norm.forward(v_flux)
++    t0 = t_for_sigma(sigmas, sigma_z, t_max, t_min)
++    out = 0
++    for n in noises:
++        # tweedie_chain scales its input by sqrt(abar): add the noise beforehand
++        zn = z if n is None else z + ((1 - alpha_bar[t0]) / alpha_bar[t0]).sqrt() * n
++        out = out + ideal_norm.inverse(tweedie_chain(
++            model, zn, y_z, t0, n_steps, alpha_bar, clamp=clamp))
++    return out / len(noises), t0
++
++
++def steps_for_t(spec, t, default):
++    """--steps-by-t: N for the first 'T:N' with t <= T, else the default."""
++    for part in (spec or "").split(","):
++        if part and t <= int(part.split(":")[0]):
++            return int(part.split(":")[1])
++    return default
++
++
+ def diffusion_denoise(model, v_flux, y_z, sigma_z, n_steps, alpha_bar, sigmas,
+                       ideal_norm, t_max=75, t_min=1, guidance=1.0,
+                       has_null=False, eta=0.0, generator=None,
+@@ -425,6 +449,34 @@
+                         "1 - abar_next - s^2 negative, which clamps the "
+                         "deterministic direction term to zero and deletes "
+                         "every refinement step in the chain.")
++    # ---- quieter / faster solves (overnight/solver, 2026-12-27). All off by default ----
++    p.add_argument("--repeats", type=int, default=1, metavar="N",
++                   help="solve N times with new noise and output the FLUX average, "
++                        "what xb_avg.py does with separate runs but without "
++                        "reloading. Each run is also saved as <split>_recon_repR.npy.")
++    p.add_argument("--rho-knots", default=None, metavar="K:R,K:R,...",
++                   help="rho at chosen iterations, geometric in between; the last K "
++                        "sets --iters. Lets the solve go slowly only through the "
++                        "noise levels that decide star positions, e.g. "
++                        "0:0.1,3:0.277,38:5.2,46:100. Overrides --rho, --rho-scale "
++                        "and --rho-end.")
++    p.add_argument("--rho-cap", type=float, default=None, metavar="R",
++                   help="hold rho at R once the schedule reaches it. The data term "
++                        "stays alive and the last iterations become repeated draws "
++                        "at one noise level, which --avg-last can average.")
++    p.add_argument("--steps-by-t", default=None, metavar="T:N,T:N,...",
++                   help="chain steps by matched timestep: N steps for t <= T, first "
++                        "match wins, --denoise-steps above the last T. E.g. 1:1,25:2.")
++    p.add_argument("--draws", type=int, default=1, metavar="M",
++                   help="noise draws averaged (in flux) inside each z-update; an even "
++                        "M uses +noise/-noise pairs. Costs M times the calls.")
++    p.add_argument("--draws-t", type=int, nargs=2, default=(0, 1000), metavar=("LO", "HI"),
++                   help="apply --draws only where LO <= t <= HI")
++    p.add_argument("--renoise-until", type=int, default=None, metavar="K",
++                   help="stop adding noise from iteration K on")
++    p.add_argument("--noise-mode", choices=["fresh", "pair", "fixed"], default="fresh",
++                   help="fresh: new noise every iteration. pair: +n then -n on "
++                        "successive iterations. fixed: one noise map throughout.")
+     p.add_argument("--avg-last", type=int, default=0,
+                    help="average the final K z-iterates into the output "
+                         "(Polyak averaging). The z-update is a STOCHASTIC, "
+@@ -1027,6 +1079,19 @@
+     print(f"[admm] iters={args.iters} denoise_steps={args.denoise_steps} "
+           f"rho={args.rho} lam={args.lam} t_max={args.t_max}")
+ 
++    knots = None
++    if args.rho_knots:
++        kr = [(int(a.split(":")[0]), float(a.split(":")[1]))
++              for a in args.rho_knots.split(",")]
++        if kr[0][0] != 0 or args.iters != kr[-1][0] + 1:
++            raise SystemExit(f"--rho-knots starts at 0 and ends at {kr[-1][0]}: "
++                             f"pass --iters {kr[-1][0] + 1}")
++        knots = np.exp(np.interp(np.arange(args.iters), [a for a, _ in kr],
++                                 [np.log(r) for _, r in kr]))
++        args.rho = float(knots[0])
++        print(f"[rho]  --rho-knots {args.rho_knots} (the [rho] line above does "
++              f"not apply)")
++
+     # The timestep is NOT set by --t-max; it is sigma_z = sqrt(lam/rho) matched
+     # against the schedule, and t_max only CLAMPS that from above. Print the
+     # trajectory up front so a t that ignores --t-max is self-evidently the
+@@ -1034,6 +1099,8 @@
+     _rp = args.rho
+     _traj, _sig = [], []
+     for _k in range(args.iters):
++        if knots is not None:
++            _rp = float(knots[_k])
+         _s = float(np.sqrt(max(args.lam, 1e-12) / max(_rp, 1e-12)))
+         if args.prior in ("flat", "cond31"):
+             _t, _sm = flat_prior.t_for_sigma_z(_s, args.t_max, args.t_min)
+@@ -1043,6 +1110,8 @@
+             _sig.append(sigmas[_t].item())
+         _traj.append(_t)
+         _rp *= rho_scale
++        if args.rho_cap is not None:
++            _rp = min(_rp, args.rho_cap)
+     _pts = [0, args.iters // 4, args.iters // 2, 3 * args.iters // 4,
+             args.iters - 1]
+     print("[t]    trajectory " + "  ".join(f"k={i}:t={_traj[i]}" for i in _pts)
+@@ -1114,7 +1183,27 @@
+     z_acc, n_acc = None, 0
+     chain_trace = []
+ 
+-    for k in range(args.iters):
++    quiet = (args.draws != 1 or args.noise_mode != "fresh"
++             or args.renoise_until is not None or args.steps_by_t is not None)
++    if quiet and (args.prior != "cond" or not args.renoise or args.eta
++                  or args.eta_end is not None or args.guidance != 1.0
++                  or args.inject_scale != 1.0):
++        raise SystemExit("--draws/--noise-mode/--renoise-until/--steps-by-t need "
++                         "--prior cond --renoise --eta 0 --guidance 1 --inject-scale 1")
++    calls, n_keep = 0, None
++
++    def draw():
++        return torch.randn(b.shape, device=device, generator=gen, dtype=DTYPE)
++
++    runs = []
++    for k_all in range(args.iters * args.repeats):
++        k = k_all % args.iters
++        if k_all and k == 0:                # start the next independent solve
++            runs.append(z_acc / n_acc if n_acc else z)
++            x, z, u, rho = b.clone(), b.clone(), torch.zeros_like(b), float(args.rho)
++            z_acc, n_acc, n_keep = None, 0, None
++        if knots is not None:
++            rho = float(knots[k])
+         # ---- x-update: EXACT Fourier solve (this is the whole point) ----
+         rhs = Kb + rho * torch.fft.rfft2(z - u)
+         x = torch.fft.irfft2(rhs / (K2 + rho), s=(H, W))
+@@ -1133,7 +1222,29 @@
+         tr = ([] if args.trace_chain and
+               (k < args.trace_chain or k % max(args.log_every, 1) == 0)
+               else None)
+-        if args.prior in ("flat", "cond31"):
++        if quiet:
++            t_q = t_for_sigma(sigmas, sigma_z, args.t_max, args.t_min)
++            n_q = steps_for_t(args.steps_by_t, t_q, args.denoise_steps)
++            m_q = args.draws if args.draws_t[0] <= t_q <= args.draws_t[1] else 1
++            if args.renoise_until is not None and k >= args.renoise_until:
++                noises = [None]
++            elif args.noise_mode == "fixed":
++                n_keep = draw() if n_keep is None else n_keep
++                noises = [n_keep]
++            elif args.noise_mode == "pair" and m_q == 1:
++                n_keep = draw() if k % 2 == 0 or n_keep is None else -n_keep
++                noises = [n_keep]
++            elif m_q % 2 == 0:
++                noises = [s * n for n in [draw() for _ in range(m_q // 2)]
++                          for s in (1, -1)]
++            else:
++                noises = [draw() for _ in range(m_q)]
++            z, t_used = quiet_denoise(
++                model, x + u, y_z_model, sigma_z, n_q, alpha_bar, sigmas,
++                ideal_norm, args.t_max, args.t_min, tuple(args.clamp), noises)
++            calls += len(noises) * (1 if n_q <= 1 else len(np.unique(
++                np.linspace(0, t_q, n_q).astype(int))))
++        elif args.prior in ("flat", "cond31"):
+             # Same chain, same sigma, same renoise/eta/clamp semantics; the
+             # network is unconditional and its normalization is the flat
+             # checkpoint's asinh + net-space affine instead of dataset_norm.
+@@ -1222,10 +1333,21 @@
+                   f"||Az-b||/||b||={data_r:.4f}  prim={prim:.3e} "
+                   f"dual={dual:.3e}  conc={c:.3f}  " + fr, flush=True)
+         rho *= rho_scale
++        if args.rho_cap is not None:
++            rho = min(rho, args.rho_cap)
+ 
++    if quiet:
++        print(f"[quiet] {calls} network calls per tile")
+     if n_acc:
+         z = z_acc / n_acc
+         print(f"[avg] output = mean of the final {n_acc} z-iterates")
++    if args.repeats > 1:
++        runs.append(z)
++        for r, q in enumerate(runs):
++            np.save(args.out_dir / f"{args.split}_recon_rep{r}.npy",
++                    q.cpu().numpy().astype(np.float32))
++        z = torch.stack(runs).mean(0)
++        print(f"[repeats] output = flux average of {len(runs)} solves")
+ 
+     # ---- metrics ----
+     c0 = args.crop

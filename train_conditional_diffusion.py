@@ -457,7 +457,7 @@ class ConditionalFlatCNN(nn.Module):
         return 1 + 2 + 2 * sum(dilations) + 2
 
     def __init__(self, channels: int = 64, t_dim: int = 128,
-                 norm: str = "group", dilations=None):
+                 norm: str = "group", dilations=None, cond_channels: int = 1):
         super().__init__()
         # Recorded so consumers can rebuild the right variant from a
         # checkpoint's arch dict; "group" is the pre-flag behaviour, and the
@@ -471,7 +471,7 @@ class ConditionalFlatCNN(nn.Module):
             nn.Linear(t_dim, t_dim), nn.SiLU(),
             nn.Linear(t_dim, t_dim),
         )
-        self.head = nn.Conv2d(2, channels, 3, padding=1)  # 2 in-channels
+        self.head = nn.Conv2d(1 + cond_channels, channels, 3, padding=1)
         self.blocks = nn.ModuleList(
             FiLMConvBlock(channels, d, t_dim, norm=norm)
             for d in self.dilations
@@ -804,7 +804,11 @@ def model_from_checkpoint(ckpt: dict) -> nn.Module:
     """
     a = dict(ckpt.get("arch", {}))
     kind = a.pop("kind", "flat")
-    a.pop("in_channels", None)
+    # 2 = [x_t, own band], every checkpoint before train_crossband.py; 4 adds
+    # the other band and a band flag. Only the flat arch takes the extra ones.
+    in_channels = a.pop("in_channels", None) or 2
+    if kind == "flat":
+        a["cond_channels"] = in_channels - 1
     # "dilations" used to be dropped here because the pyramid was a class
     # constant. It is a constructor argument now, so it MUST be passed
     # through: dropping it would silently rebuild a wide-receptive-field

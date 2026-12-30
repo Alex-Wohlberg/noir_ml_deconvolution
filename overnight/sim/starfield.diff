@@ -1,0 +1,34 @@
+--- ../../starfield.py	2026-12-25 07:55:10.538967290 -0800
++++ new/starfield.py	2026-12-26 23:39:00.107040060 -0800
+@@ -4,7 +4,7 @@
+ Endless simulated M32 fields, drawn on the GPU while training, matched to the
+ REAL frames instead of to the one simulated frame.
+ 
+-Each scene draws stars from m32_starlist.npy (see starlist_make.py) at new random
++Each scene draws stars from m32_starlist_v2.npy (see starlist_make_v2.py) at new random
+ positions and renders both bands with the PSFs, noise and sky the solver meets
+ on the real frames, in the units the real tiles are stored in (raw counts x
+ SCALE). Then each band is handed out as one training example:
+@@ -37,11 +37,11 @@
+ BANDS = ("f435w", "f555w"); PSFS = ("psf_m32_v2_centred.fits", "psf_m32v_v2_centred.fits")
+ SCALE = (.745, .9224)                              # raw counts -> network units (--scale-a of the _sc datasets)
+ EXPT, ZP = 1279., (24.57534891938532, 25.199960712395324)
+-SKY = (207.168, 385.664)                           # median level of the real tiles, network units
++SKY = (207.168, 401.)                              # level of the simulated tiles; F555W was 385.664, 4% below the pixel median of the real tiles (399.6)
+ SKY_SPREAD = (12., 36.)                            # tile-to-tile scatter of that level
+ NOISE = (1000., 1500.)                             # noise variance at the median level (F555W: before the cut-off)
+ NSLOPE = (2.79, 3.46)                              # extra variance per unit of light above it: 3.75 per raw count
+-FAINT = (2.5e4, 1.8e5)                              # light from stars too faint to separate: variance per pixel before blurring (not in `ideal`)
++FAINT = (3.0e4, 1.03e5)                             # light too smooth to separate beyond the stars in the list: variance per pixel before blurring (not in `ideal`); refitted with m32_starlist_v2.npy
+ VCUT = .26                                         # F555W noise cut-off, cycles/px
+ OFFSET = (-.046, .122)                             # F435W minus F555W position, px (x, y)
+ SIGMA_DET = (421., 881.)                           # flux of an isolated S/N = 1 star
+@@ -52,7 +52,7 @@
+ def decode(z, n): return n["median"]+n["beta"]*torch.sinh(z*(n["hi_s"]-n["lo_s"])+n["lo_s"])
+ 
+ class StarField:
+-    def __init__(self, stars=HERE/"m32_starlist.npy", device="cpu", patch=128, pad=16, fine=4, seed=0):
++    def __init__(self, stars=HERE/"m32_starlist_v2.npy", device="cpu", patch=128, pad=16, fine=4, seed=0):
+         self.P, self.pad, self.fine, self.N, self.dev = patch, pad, fine, patch+2*pad, device
+         s = np.load(stars); self.mag = torch.tensor(s, dtype=torch.float32, device=device); self.density = len(s)/2048**2
+         self.gen = torch.Generator(device).manual_seed(seed); N = self.N; k = []

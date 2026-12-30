@@ -1,0 +1,33 @@
+# Raw-target dataset: no normalization on the diffusion target at all.
+#
+# ideal_normalize: none      -> patches stored exactly as cut from the FITS.
+#                               Raw std is 3.93 against the DDPM's eps ~ N(0,1),
+#                               so the forward process resolves structure below
+#                               the sky noise instead of erasing the field.
+# observed_normalize: linear -> the conditioning channel only. It is never
+#                               noised, so scaling it cannot affect the state
+#                               space; but raw it has median 552 / std 577 and
+#                               would dominate the first conv's GroupNorm,
+#                               attenuating x_t. Exactly invertible, so the
+#                               solvers still recover `b` in flux.
+#
+# The asinh map is fitted on RAW train pixels and emitted as `ideal_loss_stretch`
+# for the trainer's loss weighting. With an identity target map the rebase is a
+# no-op, so the stretch parameters are the plain asinh fit.
+#
+# Grid parameters match data/m31bK50/resolved_config.yaml so this stays
+# comparable to the asinh control and to the p100 run.
+
+seed: 0
+data:
+  observed_fits: /home/alex/noir_ml/global/ml-decon/data/m31bK50_trim.fits
+  ideal_fits: /home/alex/noir_ml/global/ml-decon/data/m31bK50.fits
+  out_dir: /home/alex/noir_ml/global/ml-decon/data/m31bK50_raw
+  patch_size: 64
+  stride: 32
+  ideal_normalize: none
+  observed_normalize: linear
+  anchor_percentile: 100.0
+  loss_softening: 1.0
+  split_block_size: 512
+  val_fraction: 0.1

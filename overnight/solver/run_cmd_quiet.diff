@@ -1,0 +1,32 @@
+--- ../../run_cmd_fullframe.sh	2026-12-25 07:53:20.886085662 -0800
++++ run_cmd_quiet.sh	2026-12-26 23:05:21.819431997 -0800
+@@ -48,7 +48,10 @@
+ #   ./run_cmd_fullframe.sh solve    # chunked solve + merge (GPU strongly advised)
+ #   ./run_cmd_fullframe.sh          # show the plan and exit
+ set -euo pipefail
+-cd "$(dirname "$0")"
++cd "${MYCODE_DIR:-$(dirname "$0")/../..}"      # this copy lives in overnight/solver
++export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
++SOLVER=${SOLVER:-overnight/solver/admm_quiet.py}   # admm_diffusion_deconvolve.py + off-by-default options
++EXTRA=${EXTRA:-}                                   # extra solver flags, e.g. "--steps-by-t 1:1"
+ 
+ PY=${PY:-/opt/conda/miniconda3/envs/py313/bin/python}
+ ML=${ML_DECON:-/home/alex/noir_ml/global/ml-decon}
+@@ -238,7 +241,7 @@
+ EOF
+ )
+       echo "  [$s:$e] sky=$SKY -> $CD"
+-      $PY -u admm_diffusion_deconvolve.py --prior cond --split val \
++      $PY -u "$SOLVER" --prior cond --split val \
+           --indices "$s:$e" --split-norms --gain "$GAIN" --sparse-tau "$SPARSE" \
+           --rho "$RHO" --rho-scale "$RHO_SCALE" --eta "$ETA" \
+           --avg-last "$AVG_LAST" --seed "$SEED" \
+@@ -247,7 +250,7 @@
+           --iters "$ITERS" --n-show 0 --no-fits --log-every 100 \
+           --ckpt "$ck" --data-dir "$D" --psf-file "$psf" --sky "$SKY" \
+           ${CROSS:+--cross-data-dir "$XD" --cross-roll "${CROSS_ROLL:-0}"} \
+-          --out-dir "$CD" > "$CD.log" 2>&1 || {
++          $EXTRA --out-dir "$CD" > "$CD.log" 2>&1 || {
+             echo "  CHUNK $s FAILED -- see $CD.log" >&2; exit 1; }
+     done
+     $PY - "$OUT/$band" <<'EOF'

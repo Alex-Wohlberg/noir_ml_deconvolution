@@ -45,7 +45,9 @@ export CHUNK=${CHUNK:-32}     # a GH200 has the memory for wider chunks than CPU
 # PRIOR selects the arm; see run_cmd_fullframe.sh. TMAX is left unset on purpose
 # so the driver applies its per-prior default (188 for joint, 75 otherwise).
 export PRIOR=${PRIOR:-joint}
-export OUT=${OUT:-cmd_bands_full_$PRIOR}
+# Optional input-scale fix (see run_cmd_fullframe.sh); all unset = old behaviour.
+export SCALE435=${SCALE435:-} SCALE555=${SCALE555:-} TAG=${TAG:-}
+export OUT=${OUT:-cmd_bands_full_$PRIOR$TAG}
 
 echo "host=$(hostname)  prior=$PRIOR  iters=$ITERS  chunk=$CHUNK  out=$OUT"
 "$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
@@ -56,10 +58,14 @@ echo "host=$(hostname)  prior=$PRIOR  iters=$ITERS  chunk=$CHUNK  out=$OUT"
 # be the one THIS prior uses -- checking the shared arm's dataset would skip the
 # build for every other arm and then fail in the solve.
 case "$PRIOR" in
-  joint) PROBE=m32_fullj_f555w ;;
-  *)     PROBE=m32_full_f555w ;;
+  joint) PROBE=m32_fullj${TAG}_f555w ;;
+  *)     PROBE=m32_full${TAG}_f555w ;;
 esac
-[ -d "$ML_DECON/data/$PROBE" ] || ./run_cmd_fullframe.sh data
+# With explicit scales always go through the data step: it skips what exists,
+# and refuses if an existing dataset was built with a different scale.
+if [ -n "$SCALE435$SCALE555" ] || [ ! -d "$ML_DECON/data/$PROBE" ]; then
+  ./run_cmd_fullframe.sh data
+fi
 
 ./run_cmd_fullframe.sh solve
 
@@ -70,9 +76,9 @@ echo
 # "B,V" pair for exactly this, and getting it wrong does NOT crash -- it scores
 # B against V's normalization, a ~1.5x flux error that reads as a colour offset.
 case "$PRIOR" in
-  joint)   PFX=m32_fullj ;;
-  matched) PFX=m32_fullbm,m32_full ;;
-  *)       PFX=m32_full ;;
+  joint)   PFX=m32_fullj$TAG ;;
+  matched) PFX=m32_fullbm$TAG,m32_full$TAG ;;
+  *)       PFX=m32_full$TAG ;;
 esac
 echo "Then, back on any machine:"
 echo "  python cmd_forced.py --run-dir $OUT --data-prefix $PFX --min-dchi2 470 --out-dir cmd_out_${PRIOR}_snr470"

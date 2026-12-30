@@ -152,3 +152,10 @@ noir
 noir.pub
 *.pem
 id_rsa*
+
+# ---- caches and compiled files from overnight/ and paper_benchmark/ --------
+# (added 2026-12-29: ~470M of these were one `git add .` away from the history)
+*.pkl
+*.ck
+*.tgz
+*.so
